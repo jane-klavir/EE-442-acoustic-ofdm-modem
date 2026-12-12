@@ -44,6 +44,7 @@ fprintf('With tracking: %d error-free symbols, BER %.4f\n', first_err(ber1), mea
 A    = reshape(qpsk_map(txbits), N, []);
 ph   = unwrap(angle(sum((confrx.debug.Z_data ./ A) .* conj(confrx.debug.H_est), 1))) * 180/pi;
 step = diff([0 ph]);
+fprintf('Total phase rotation over the frame: %.0f deg\n', ph(end));
 fprintf('First phase step above 45 deg: symbol %d\n', find(step > 45, 1));
 
 figure;
