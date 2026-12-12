@@ -98,29 +98,29 @@ function [rxbits, conf] = rxofdm(rxsignal, conf)
     H_mag = abs(H_est);
     theta = angle(H_est);
 
-    % --- 6. Equalization & Per-Subcarrier Phase Tracking (Task 2) ---
+    % --- 6. Equalization & two-stage phase tracking (Task 2) ---
     Y_eq       = zeros(N, n_data_syms);
     theta_hist = zeros(N, n_data_syms);
+    w      = H_mag.^2;     % strong subcarriers count more
+    phi_c  = 0;            % phase common to all subcarriers
+    theta  = zeros(N, 1);  % remaining phase of each subcarrier
+    alpha  = 0.25;         % per-subcarrier step size
 
     for n = 1 : n_data_syms
         if conf.enable_phase_tracking
-            % Remove initial magnitude and previous tracked phase
-            y_pre = Z_data(:, n) ./ (H_mag .* exp(1j * theta));
-
-            % 4th-power Viterbi-Viterbi residual phase estimator for QPSK
-            % (since ideal QPSK satisfies a^4 = -1, -(y_pre.^4) isolates 4*delta_theta)
-            delta_theta = 0.25 * angle(-(y_pre.^4));
-
-            % Update unwrapped phase state independently per subcarrier
-            theta = theta + delta_theta;
-
-            % Rotate current symbol by the newly tracked phase correction
-            Y_eq(:, n) = y_pre .* exp(-1j * delta_theta);
+            y = Z_data(:, n) ./ (H_est .* exp(1j * (phi_c + theta)));
+            % Stage 1: common phase from all subcarriers (4th power removes the QPSK data)
+            d_c   = 0.25 * angle(sum(w .* -(y.^4)));
+            phi_c = phi_c + d_c;
+            y     = y * exp(-1j * d_c);
+            % Stage 2: small per-subcarrier correction of what is left
+            d_sc  = alpha * 0.25 * angle(-(y.^4));
+            theta = theta + d_sc;
+            Y_eq(:, n) = y .* exp(-1j * d_sc);
         else
-            % Static 1-tap equalization using only the initial training symbol
             Y_eq(:, n) = Z_data(:, n) ./ H_est;
         end
-        theta_hist(:, n) = theta;
+        theta_hist(:, n) = angle(H_est) + phi_c + theta;
     end
 
     % --- 7. Gray-Coded QPSK Demapping ---
