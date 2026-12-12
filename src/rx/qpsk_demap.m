@@ -1,9 +1,8 @@
-function b = qpsk_demap(a)
+function bits = qpsk_demap(syms)
+% QPSK_DEMAP Hard-decision Gray-coded QPSK demodulation.
 
-    a = a(:);
-    b = [real(a) imag(a)] > 0;
-    b = b.';
-    b = b(:);
-    b = double(b);
-
+    syms = syms(:);
+    b1 = real(syms) < 0;     % Negative real part -> bit 1 = 1
+    b2 = imag(syms) < 0;     % Negative imag part -> bit 2 = 1
+    bits = double(reshape([b1.'; b2.'], [], 1));
 end

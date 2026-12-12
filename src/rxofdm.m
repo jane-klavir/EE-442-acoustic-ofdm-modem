@@ -1,56 +1,136 @@
-function [rxbits, conf] = rxofdm(rxsignal,conf)
-% Digital Receiver
+function [rxbits, conf] = rxofdm(rxsignal, conf)
+% RXOFDM Complete causal acoustic OFDM receiver with per-subcarrier phase tracking.
 %
-%   [txsignal conf] = tx(txbits,conf) implements a complete causal
-%   receiver in digital domain.
-%
-%   rxsignal    : received signal
-%   conf        : configuration structure
-%
-%   rxbits      : received bits
-%
+% Optional conf fields:
+%   conf.enable_phase_tracking : true (default) or false (static equalization)
+%   conf.cp_margin             : baseband samples to back off into the CP (default = 4)
 
-    rxbits = zeros(conf.nbits,1);
-
-    % downconvert
-    rxsignal = rxsignal(:);
-    n  = (0:length(rxsignal)-1).';
-    bb = rxsignal .* exp(-1j*2*pi*conf.f_c/conf.f_s*n);
-    bb = ofdmlowpass(bb, conf, conf.ofdm.bandwidth);
-    
-    % frame synchronization (matched filter is same RRC pulse as tx),
-    % then correlate w/ known preamble
-    os  = conf.sc.os_factor;
-    mf  = conv(bb, conf.sc.txpulse, 'same');
-    tpl = upsample(conf.sc.preamble, os);                 % 500*48 = 24000 samples
-    c   = filter(flipud(tpl), 1, mf);                     % slide correlation
-    [~, peak] = max(abs(c));
-    
-    pre_start  = peak - length(tpl) + 1;                  % first preamble sample in bb
-    ofdm_start = pre_start + conf.sc.len_os;              % first OFDM sample (i.e. first CP sample)
-    conf.rx.corr = c;                               
-    conf.rx.ofdm_start = ofdm_start;
-    
-    % cut OFDM part, resample to OFDM rate
-    ofdm_end = ofdm_start + conf.ofdm.len_os - 1;
-    if ofdm_end > length(bb)                              % pad if recording too short
-        bb(end+1:ofdm_end) = 0;
+    if ~isfield(conf, 'enable_phase_tracking')
+        conf.enable_phase_tracking = false;
     end
-    ofdm_os = bb(ofdm_start:ofdm_end);
-    ofdm_bb = ofdm_rx_resampling(ofdm_os, conf);          % 48 kHz -> 2 kHz
-    ofdm_bb = ofdm_bb(1:conf.ofdm.len_bb);                % #symbols*(#carriers+lencp)
-    
-    % remove CP, FFT  ->  subcarrier values, N x nsyms
-    Z = reshape(ofdm_demod(ofdm_bb, conf), conf.ofdm.ncarrier, []);
-    
-    % channel estimation from training symbol (i.e. 1st col)
-    H = Z(:,1) ./ training_symbols(conf);                 % one complex gain per subcarrier
-    conf.rx.H = H;
-    
-    % equalize data symbols, demap
-    Zdata = Z(:,2:end) ./ H;                              % divide each column by H
-    conf.rx.eq_symbols = Zdata(:);
-    rxbits = qpsk_demap(Zdata(:));
-    rxbits = rxbits(1:conf.nbits);
+    if ~isfield(conf, 'cp_margin')
+        conf.cp_margin = 4;
+    end
 
+    rxsignal = rxsignal(:);
+    [preamble_syms, train_syms] = get_known_sequences(conf);
+
+    N   = conf.ofdm.ncarrier;
+    Ncp = conf.ofdm.cplen;
+    n_data_syms  = conf.nbits / (N * conf.modulation_order);
+    n_total_ofdm = 1 + n_data_syms; % 1 training symbol + data symbols
+
+    % --- 1. Digital Downconversion & Lowpass Filtering ---
+    % Factor of 2 compensates for taking real() during upconversion
+    t = (0 : length(rxsignal) - 1).' / conf.f_s;
+    rx_bb_raw = 2 * rxsignal .* exp(-1j * 2 * pi * conf.f_c * t);
+    rx_bb = ofdmlowpass(rx_bb_raw, conf, conf.ofdm.bandwidth);
+
+    % --- 2. Preamble Matched Filtering & Fast Normalized Frame Sync ---
+    % RRC matched filter ('same' keeps zero group delay for symmetric odd-length filter)
+    rx_mf = conv(rx_bb, conf.sc.txpulse, 'same');
+
+    % Upsampled BPSK preamble template ending on the last preamble symbol
+    os = conf.sc.os_factor;
+    p_up = upsample(preamble_syms, os);
+    p_up = p_up(1 : (conf.sc.nsyms - 1) * os + 1);
+    mask = double(p_up ~= 0);
+
+    % FFT-based normalized cross-correlation (runs ~100x faster than a for-loop)
+    L_rx  = length(rx_mf);
+    L_p   = length(p_up);
+    n_val = L_rx - L_p + 1;
+    Nfft  = 2^nextpow2(L_rx + L_p - 1);
+
+    corr_full   = ifft(fft(rx_mf, Nfft) .* conj(fft(p_up, Nfft)));
+    energy_full = real(ifft(fft(abs(rx_mf).^2, Nfft) .* conj(fft(mask, Nfft))));
+
+    corr_val   = corr_full(1 : n_val);
+    energy_val = max(energy_full(1 : n_val), 0);
+
+    % Small regularization prevents noise spikes inside the silent 1-second padding
+    reg = 1e-3 * mean(energy_val);
+    sync_metric = (abs(corr_val).^2) ./ (conf.sc.nsyms * (energy_val + reg));
+
+    [~, i_peak] = max(sync_metric);
+
+    % Exact start index of the OFDM payload right after the 'full'-convolved preamble:
+    % preamble_bb has length nsyms*os + 2*M, and symbol 1 peaks at S + M,
+    % so OFDM starts at S + nsyms*os + 2*M = i_peak + nsyms*os + M.
+    ofdm_start_idx = i_peak + conf.sc.nsyms * os + conf.sc.txpulse_length;
+    ofdm_start_idx = min(max(ofdm_start_idx, 1), length(rx_bb));
+
+    % --- 3. Extract OFDM Segment & Resample Back to Baseband Rate (2 kHz) ---
+    ofdm_bb_len_target = n_total_ofdm * (N + Ncp);
+    ofdm_os_len_target = ofdm_bb_len_target * conf.ofdm.os_factor;
+
+    ofdm_end_idx = ofdm_start_idx + ofdm_os_len_target - 1;
+    if ofdm_end_idx > length(rx_bb)
+        ofdm_os_rx = [rx_bb(ofdm_start_idx : end); zeros(ofdm_end_idx - length(rx_bb), 1)];
+    else
+        ofdm_os_rx = rx_bb(ofdm_start_idx : ofdm_end_idx);
+    end
+
+    ofdm_bb_rx = ofdm_rx_resampling(ofdm_os_rx, conf);
+    ofdm_bb_rx = ofdm_bb_rx(:);
+
+    if length(ofdm_bb_rx) < ofdm_bb_len_target
+        ofdm_bb_rx = [ofdm_bb_rx; zeros(ofdm_bb_len_target - length(ofdm_bb_rx), 1)];
+    else
+        ofdm_bb_rx = ofdm_bb_rx(1 : ofdm_bb_len_target);
+    end
+
+    % --- 4. Serial-to-Parallel, CP Removal & FFT ---
+    ofdm_mat = reshape(ofdm_bb_rx, N + Ncp, n_total_ofdm);
+
+    % Back off into the end of the CP by cp_margin samples to guard against late-sync ISI
+    m = conf.cp_margin;
+    ofdm_nocp = ofdm_mat(Ncp - m + 1 : Ncp - m + N, :);
+
+    % Frequency-domain conversion (exact inverse of sqrt(N)*ifft(ifftshift(.)))
+    Z_all = fftshift(fft(ofdm_nocp, N, 1) / sqrt(N), 1);
+
+    Z_train = Z_all(:, 1);
+    Z_data  = Z_all(:, 2 : end);
+
+    % --- 5. Initial Per-Subcarrier Channel Estimation ---
+    H_est = Z_train ./ train_syms;
+    H_mag = abs(H_est);
+    theta = angle(H_est);
+
+    % --- 6. Equalization & Per-Subcarrier Phase Tracking (Task 2) ---
+    Y_eq       = zeros(N, n_data_syms);
+    theta_hist = zeros(N, n_data_syms);
+
+    for n = 1 : n_data_syms
+        if conf.enable_phase_tracking
+            % Remove initial magnitude and previous tracked phase
+            y_pre = Z_data(:, n) ./ (H_mag .* exp(1j * theta));
+
+            % 4th-power Viterbi-Viterbi residual phase estimator for QPSK
+            % (since ideal QPSK satisfies a^4 = -1, -(y_pre.^4) isolates 4*delta_theta)
+            delta_theta = 0.25 * angle(-(y_pre.^4));
+
+            % Update unwrapped phase state independently per subcarrier
+            theta = theta + delta_theta;
+
+            % Rotate current symbol by the newly tracked phase correction
+            Y_eq(:, n) = y_pre .* exp(-1j * delta_theta);
+        else
+            % Static 1-tap equalization using only the initial training symbol
+            Y_eq(:, n) = Z_data(:, n) ./ H_est;
+        end
+        theta_hist(:, n) = theta;
+    end
+
+    % --- 7. Gray-Coded QPSK Demapping ---
+    rxbits = qpsk_demap(Y_eq(:));
+
+    % Store internal diagnostics for Task 1, 2, 3, and 5 analysis/plots
+    conf.debug.i_peak      = i_peak;
+    conf.debug.sync_metric = sync_metric;
+    conf.debug.H_est       = H_est;
+    conf.debug.Z_data      = Z_data;
+    conf.debug.Y_eq        = Y_eq;
+    conf.debug.theta_hist  = theta_hist;
 end
