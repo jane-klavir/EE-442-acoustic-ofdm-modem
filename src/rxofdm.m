@@ -100,6 +100,7 @@ function [rxbits, conf] = rxofdm(rxsignal, conf)
 
     % --- 6. Equalization & two-stage phase tracking (Task 2) ---
     Y_eq       = zeros(N, n_data_syms);
+    Y_pre      = zeros(N, n_data_syms);  % before the per-subcarrier step is applied to its own symbol
     theta_hist = zeros(N, n_data_syms);
     w      = H_mag.^2;     % strong subcarriers count more
     phi_c  = 0;            % phase common to all subcarriers
@@ -116,9 +117,11 @@ function [rxbits, conf] = rxofdm(rxsignal, conf)
             % Stage 2: small per-subcarrier correction of what is left
             d_sc  = alpha * 0.25 * angle(-(y.^4));
             theta = theta + d_sc;
+            Y_pre(:, n) = y;
             Y_eq(:, n) = y .* exp(-1j * d_sc);
         else
             Y_eq(:, n) = Z_data(:, n) ./ H_est;
+            Y_pre(:, n) = Y_eq(:, n);
         end
         theta_hist(:, n) = angle(H_est) + phi_c + theta;
     end
@@ -132,5 +135,6 @@ function [rxbits, conf] = rxofdm(rxsignal, conf)
     conf.debug.H_est       = H_est;
     conf.debug.Z_data      = Z_data;
     conf.debug.Y_eq        = Y_eq;
+    conf.debug.Y_pre       = Y_pre;
     conf.debug.theta_hist  = theta_hist;
 end
