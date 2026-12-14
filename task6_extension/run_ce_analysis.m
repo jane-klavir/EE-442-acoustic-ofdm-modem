@@ -6,7 +6,7 @@ clear; close all; clc;
 root = fileparts(fileparts(mfilename('fullpath')));
 addpath(fileparts(mfilename('fullpath')), fullfile(root, 'provided'), genpath(fullfile(root, 'src')));
 
-d = dir('ce_moving_*.mat');
+d = dir('ce_*.mat');
 if isempty(d), error('No ce_*.mat recordings found. Run audiotrans_ce.m first.'); end
 
 rows = {};                                     % scenario, label, BER, overhead, rate, file, method
