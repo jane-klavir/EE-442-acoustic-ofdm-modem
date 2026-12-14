@@ -144,6 +144,8 @@ H0   = conf_no_pt.debug.H_est;
 % Frequency selectivity across the band
 fprintf('\n|H| varies by %.1f dB across the band; weakest subcarrier at %.0f Hz (%.1f dB below median)\n', ...
     max(H_mag_db) - min(H_mag_db), f_pass(H_mag_db == min(H_mag_db)), median(H_mag_db) - min(H_mag_db));
+weak = f_pass(H_mag_db < median(H_mag_db) - 5);
+fprintf('Subcarriers more than 5 dB below median: %d, between %.0f and %.0f Hz\n', numel(weak), min(weak), max(weak));
 
 % In-band (7-9 kHz) SNR: frame vs. the silence recorded before it
 bp       = bandpass(rxsignal(:), [fc - bw/2, fc + bw/2], fs);
@@ -154,9 +156,11 @@ P_noise  = mean(bp(round(0.2 * fs) : frame_s - round(0.3 * fs)).^2);
 P_rx     = mean(bp(frame_s + round(0.6 * fs) : frame_s + round((T_frame - 0.1) * fs)).^2);
 fprintf('Frame length %.1f s | in-band SNR (received vs. silence) %.1f dB\n', T_frame, 10*log10((P_rx - P_noise) / P_noise));
 
-% SNR and phase error after equalization (all bits are correct, so the sent symbols are the reference)
+% SNR and phase error after equalization (all bits are correct, so the sent symbols are the reference).
+% 'with PT' uses Y_pre: the per-subcarrier step of the tracker, applied to the symbol it was measured
+% on, only pulls points toward their own decision (it can never change one), so it is left out.
 for k = 1:2
-    if k == 1, Y = conf_no_pt.debug.Y_eq; lab = 'no PT  '; else, Y = conf_pt.debug.Y_eq; lab = 'with PT'; end
+    if k == 1, Y = conf_no_pt.debug.Y_eq; lab = 'no PT  '; else, Y = conf_pt.debug.Y_pre; lab = 'with PT'; end
     err_db = 10*log10(mean(abs(A(:)).^2) / mean(abs(Y(:) - A(:)).^2));
     fprintf('%s: SNR after equalization %.1f dB | largest phase error %.1f deg (QPSK limit 45)\n', ...
         lab, err_db, max(abs(angle(Y(:) ./ A(:)))) * 180/pi);
@@ -166,5 +170,5 @@ end
 Ht   = conf_no_pt.debug.Z_data ./ A;
 ph   = angle(sum(Ht(strong_idx, :) .* conj(H0(strong_idx)), 1)) * 180/pi;
 gain = 20*log10(mean(abs(Ht(strong_idx, :)), 1) / mean(abs(H0(strong_idx))));
-fprintf('Over the frame: common phase within %.1f deg of the training symbol | gain RMS %.2f dB (range %.2f dB)\n', ...
-    max(abs(ph)), rms(gain), max(gain) - min(gain));
+fprintf('Over the frame: common phase within %.1f deg of the training symbol (RMS %.1f deg) | gain RMS %.2f dB (range %.2f dB)\n', ...
+    max(abs(ph)), rms(ph), rms(gain), max(gain) - min(gain));
