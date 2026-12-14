@@ -32,9 +32,41 @@ style: |
   footer { color: #999; font-size: 14px; }
 
   /* title slide */
-  section.title { justify-content: center; }
-  section.title h1 { font-size: 56px; }
-  section.title p { color: #555; }
+  section.title { justify-content: center; padding-left: 96px; }
+  section.title h1 {
+    font-size: 72px; letter-spacing: -1px; margin: 0.1em 0 0.3em 0;
+    padding-bottom: 0.25em; border-bottom: 5px solid #c8102e; display: inline-block;
+  }
+  section.title p { margin: 0.2em 0; }
+  section.title p:first-of-type {
+    color: #c8102e; font-size: 20px; font-weight: 600;
+    letter-spacing: 2px; text-transform: uppercase;
+  }
+  section.title h1 + p { font-size: 34px; color: #222; margin-top: 0.4em; }
+  section.title p:last-of-type { font-size: 22px; color: #777; }
+
+  /* two side-by-side panels, each: h3, list, figures */
+  section.twocol {
+    display: grid;
+    grid-template-columns: 41% 1fr;
+    grid-template-rows: auto auto auto 1fr;
+    column-gap: 40px;
+    align-items: start;
+    align-content: center;
+  }
+  section.twocol h2 { grid-column: 1 / -1; grid-row: 1; justify-self: start; }
+  section.twocol h3 {
+    font-size: 26px; margin: 0 0 0.2em 0; color: #111;
+    padding-left: 12px; border-left: 5px solid #c8102e;
+  }
+  section.twocol ul { font-size: 22px; margin: 0; padding-left: 1.1em; }
+  section.twocol li { margin: 0.2em 0; }
+  section.twocol h3:nth-of-type(1) { grid-column: 1; grid-row: 2; }
+  section.twocol ul:nth-of-type(1) { grid-column: 1; grid-row: 3; }
+  section.twocol p:nth-of-type(1)  { grid-column: 1; grid-row: 4; }
+  section.twocol h3:nth-of-type(2) { grid-column: 2; grid-row: 2; }
+  section.twocol ul:nth-of-type(2) { grid-column: 2; grid-row: 3; }
+  section.twocol p:nth-of-type(2)  { grid-column: 2; grid-row: 4; }
 
   /* centred text paragraphs */
   section.center p { text-align: center; }
@@ -69,13 +101,13 @@ footer: EE-442 Wireless Receivers · Acoustic OFDM
 <!-- _paginate: false -->
 <!-- _footer: "" -->
 
-# Acoustic OFDM Transmission System
+EE-442 · Wireless Receivers: Algorithms and Architectures
 
-Sending bits through the air with a speaker and a microphone
+# Acoustic OFDM System
 
-EE-442 Wireless Receivers: Algorithms and Architectures · EPFL
+by Erva Mutlu and Jane Klavir
 
-<!-- TODO: names -->
+EPFL · 15 December 2026
 
 ---
 
@@ -90,26 +122,35 @@ Frame: 500-symbol BPSK preamble → 1 training symbol → 50 QPSK data symbols
 
 ---
 
-## Baseline & phase tracking
+<!-- _class: twocol -->
 
-- **Channel 1:** BER < 1 % from **12 dB** SNR, error-free from 17 dB
-- **Tracker:** 4th-power phase estimate, common correction (weighted by |Ĥ|²) + ¼ per subcarrier
-- **Channel 2:** error-free symbols **8 → 45** with tracking; fails when the phase step exceeds **45°**
+## Baseline vs phase tracking
 
-![h:285](img/base_1.png) ![h:285](img/base_2.png) ![h:285](img/base_3.png)
+### Task 1 · Baseline on channel 1
+
+- **Channel 1:** flat and static, only added noise
+- At **100 dB SNR** (ideal): all 51 200 bits correct
+- SNR sweep: BER < 1 % from **12 dB**, error-free from 17 dB
+
+![h:245](img/base_1.png)
+
+### Task 2 · Phase tracking on channel 2
+
+- **Channel 2:** also flat, but a growing frequency offset keeps rotating the phase
+- **Fix:** each symbol, measure how far the points have rotated and turn them back
+- Error-free symbols **8 → 45**; fails once the rotation per symbol exceeds **45°**
+
+![h:245](img/base_2.png) ![h:245](img/base_3.png)
 
 ---
 
-<!-- _class: split -->
+## Why phase tracking fails on channel 2
 
-## Phase tracking on channel 2, in detail
+- **Tracked vs true phase:** follows **938°** of rotation, then slips onto a neighbouring QPSK point and, with no further reference symbol, never recovers
+- **Frequency offset:** rises to ~0.4 Hz, past the tracking limit Δf = 1/(8T) ≈ **0.33 Hz**
+- **Residual SINR:** drops even with ideal phase correction, as the offset is ~10 % of the 3.9 Hz spacing → **ICI**
 
-- Tracked phase follows the true phase over **938°** of rotation
-- Fails once the step per symbol passes **45°**: Δf > 1/(8T) ≈ **0.33 Hz**
-- The offset grows to ~0.4 Hz, a tenth of the 3.9 Hz spacing → **ICI** lowers the SINR even after ideal correction
-
-![h:265](img/phase_track.png) ![h:265](img/phase_step.png)
-![h:265](img/phase_cfo.png) ![h:265](img/phase_sinr.png)
+![h:290](img/phase_track.png) ![h:290](img/phase_cfo.png) ![h:290](img/phase_sinr.png)
 
 ---
 
@@ -128,7 +169,7 @@ Frame: 500-symbol BPSK preamble → 1 training symbol → 50 QPSK data symbols
 
 ---
 
-<!-- _class: center -->
+<!-- _class: compact -->
 
 ## Spectral efficiency
 
@@ -136,9 +177,16 @@ $$
 \eta = \frac{M_b\,N\,N_d}{B\,[\,T_p + (N_t+N_d)\,T\,]} = \frac{2\cdot512\cdot50}{2000\,[\,0.5 + 51\cdot0.384\,]} \approx \mathbf{1.27\ bit/s/Hz}
 $$
 
-**2.55 kbit/s** over a 20.1 s frame · the CP costs ⅓ of each symbol
+**2.55 kbit/s** over a 20.1 s frame. Three overheads keep η below M<sub>b</sub> = 2:
+CP **⅓** of each symbol · training **1/51** of the symbols · preamble **0.5 s** per frame (η = 1.31 without it)
 
-![h:370](img/fig_eta_scenarios.png)
+| Change | Reduces / increases | Limitation |
+|---|---|---|
+| 16-QAM | M<sub>b</sub> = 4: η × 2 | needs higher SNR and gain tracking (ch 5) |
+| Shorter CP | CP overhead | must stay longer than the channel's echoes |
+| More subcarriers N | CP overhead | smaller Δf, more sensitive to frequency offset (ch 2) |
+| More data symbols N<sub>d</sub> | training + preamble share | the channel drifts over a longer frame |
+| Shorter preamble | T<sub>p</sub> | weaker frame synchronization |
 
 ---
 
@@ -236,4 +284,4 @@ Periodic training (K = 10) · sweep modulation, CP and bandwidth (Δf kept at 3.
 
 <br>
 
-**Thank you — questions?**
+**Thank you!**
