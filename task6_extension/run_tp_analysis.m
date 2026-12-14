@@ -6,9 +6,10 @@ clear; close all; clc;
 root = fileparts(fileparts(mfilename('fullpath')));
 addpath(fileparts(mfilename('fullpath')), fullfile(root, 'provided'), genpath(fullfile(root, 'src')));
 
-run_stamp = {};                                   % {} = newest run in the current folder
+run_stamp = {};                                   % {} = newest run in data/task6
 
-d = dir('tp_*.mat');
+data_dir = fullfile(root, 'data', 'task6');   % recordings live in data/task6
+d = dir(fullfile(data_dir, 'tp_*.mat'));
 if isempty(d), error('No tp_*.mat recordings found. Run audiotrans_tp.m first.'); end
 stamps = cellfun(@(s) s(end - 18 : end - 4), {d.name}, 'UniformOutput', false);
 if isempty(run_stamp)
@@ -23,7 +24,7 @@ lab = cell(n, 1);  sl = cell(n, 1);
 BER = zeros(n, 1);  RATE = zeros(n, 1);  ETA = zeros(n, 1);  SNR = zeros(n, 1);
 Y = cell(n, 1);  S = cell(n, 1);  F = cell(n, 1);  Mv = zeros(n, 1);  Bv = zeros(n, 1);  DEF = false(n, 1);
 for i = 1 : n
-    L = load(d(i).name);  conf = L.conf;
+    L = load(fullfile(data_dir, d(i).name));  conf = L.conf;
     DEF(i) = isfield(conf.tp, 'default') && conf.tp.default;
     if DEF(i)                                     % default system: your rxofdm.m
         conf.enable_phase_tracking = true;

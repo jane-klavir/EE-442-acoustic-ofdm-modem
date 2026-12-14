@@ -6,13 +6,14 @@ clear; close all; clc;
 root = fileparts(fileparts(mfilename('fullpath')));
 addpath(fileparts(mfilename('fullpath')), fullfile(root, 'provided'), genpath(fullfile(root, 'src')));
 
-d = dir('ce_*.mat');
+data_dir = fullfile(root, 'data', 'task6');   % recordings live in data/task6
+d = dir(fullfile(data_dir, 'ce_*.mat'));
 if isempty(d), error('No ce_*.mat recordings found. Run audiotrans_ce.m first.'); end
 
 rows = {};                                     % scenario, label, BER, overhead, rate, file, method
 R = struct();                                  % kept results for the figures
 for f = 1 : numel(d)
-    S = load(d(f).name);
+    S = load(fullfile(data_dir, d(f).name));
     conf = S.conf;
     [res, c] = rxofdm_ce(S.rxsignal, conf);
     fr = c.ce.fr;

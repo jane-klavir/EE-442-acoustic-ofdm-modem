@@ -6,7 +6,8 @@ addpath(fileparts(mfilename('fullpath')), fullfile(root, 'provided'), genpath(fu
 
 run_stamp = '';                    % '' = newest run, e.g. '20261213_170000'
 
-d = dir('img_*.mat');
+data_dir = fullfile(root, 'data', 'task6');   % recordings live in data/task6
+d = dir(fullfile(data_dir, 'img_*.mat'));
 if isempty(d), error('No img_*.mat recordings found. Run audiotrans_img.m first.'); end
 stamps = cellfun(@(s) s(end - 18 : end - 4), {d.name}, 'UniformOutput', false);
 if isempty(run_stamp), us = sort(stamps); run_stamp = us{end}; end
@@ -14,7 +15,7 @@ d = d(strcmp(stamps, run_stamp));
 
 R = struct('label', {}, 'img', {}, 'ber', {}, 'psnr', {}, 'hdr', {}, 'rate', {}, 'scenario', {});
 for f = 1 : numel(d)
-    S = load(d(f).name);
+    S = load(fullfile(data_dir, d(f).name));
     conf = S.conf;  bits = S.txbits(1 : S.nb);
     if strcmp(S.family, 'ce')
         res = rxofdm_ce(S.rxsignal, conf);
