@@ -89,7 +89,7 @@ title(sprintf('Channel Impulse Response | Est. Length: %d / %d CP samples', est_
 % =========================================================================
 ideal_qpsk = (1/sqrt(2)) * [1+1j, 1-1j, -1+1j, -1-1j];
 eq_no_pt   = conf_no_pt.debug.Y_eq(:);
-eq_pt      = conf_pt.debug.Y_eq(:);
+eq_pt      = conf_pt.debug.Y_pre(:);  % without the tracker's self-correction of each symbol (see numbers below)
 
 figure('Name', 'Task 5 - Equalized QPSK Constellations', 'Position', [100 120 1000 450]);
 
