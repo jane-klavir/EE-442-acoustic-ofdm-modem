@@ -48,9 +48,9 @@ style: |
   /* two side-by-side panels, each: h3, list, figures */
   section.twocol {
     display: grid;
-    grid-template-columns: 41% 1fr;
+    grid-template-columns: 37% 1fr;
     grid-template-rows: auto auto auto 1fr;
-    column-gap: 40px;
+    column-gap: 24px;
     align-items: start;
     align-content: center;
   }
@@ -63,10 +63,10 @@ style: |
   section.twocol li { margin: 0.2em 0; }
   section.twocol h3:nth-of-type(1) { grid-column: 1; grid-row: 2; }
   section.twocol ul:nth-of-type(1) { grid-column: 1; grid-row: 3; }
-  section.twocol p:nth-of-type(1)  { grid-column: 1; grid-row: 4; }
+  section.twocol p:nth-of-type(1)  { grid-column: 1; grid-row: 3 / 5; align-self: end; }
   section.twocol h3:nth-of-type(2) { grid-column: 2; grid-row: 2; }
   section.twocol ul:nth-of-type(2) { grid-column: 2; grid-row: 3; }
-  section.twocol p:nth-of-type(2)  { grid-column: 2; grid-row: 4; }
+  section.twocol p:nth-of-type(2)  { grid-column: 2; grid-row: 3 / 5; align-self: end; margin-bottom: 40px; }
 
   /* centred text paragraphs */
   section.center p { text-align: center; }
@@ -94,6 +94,15 @@ style: |
   /* tighter table */
   section.compact table { font-size: 20px; }
   section.compact th, section.compact td { padding: 5px 14px; }
+  section.small ul { font-size: 21px; }
+  section.se > p:first-of-type { font-size: 19px; color: #555; text-align: center; margin: 4px 0; }
+  section.se .katex-display, section.se mjx-container { margin: 8px 0; }
+  section.se td:first-child { white-space: nowrap; }
+  section.se table { font-size: 18px; margin-top: 10px; }
+  section.se th, section.se td { padding: 4px 12px; }
+  section.tight table { font-size: 17px; margin-top: 4px; }
+  section.tight th, section.tight td { padding: 1px 12px; line-height: 1.3; }
+  section.small li { margin: 2px 0; }
 footer: EE-442 Wireless Receivers · Acoustic OFDM
 ---
 
@@ -105,7 +114,7 @@ EE-442 · Wireless Receivers: Algorithms and Architectures
 
 # Acoustic OFDM System
 
-by Erva Mutlu and Jane Klavir
+by Elif Erva Mutlu and Jane Klavir
 
 EPFL · 15 December 2026
 
@@ -128,65 +137,67 @@ Frame: 500-symbol BPSK preamble → 1 training symbol → 50 QPSK data symbols
 
 ### Task 1 · Baseline on channel 1
 
-- **Channel 1:** flat and static, only added noise
-- At **100 dB SNR** (ideal): all 51 200 bits correct
+- **Channel 1:** flat, static, AWGN
+- At **100 dB SNR:** all 51 200 bits correct
 - SNR sweep: BER < 1 % from **12 dB**, error-free from 17 dB
 
-![h:245](img/base_1.png)
+![h:330](img/base_1.png)
 
 ### Task 2 · Phase tracking on channel 2
 
-- **Channel 2:** also flat, but a growing frequency offset keeps rotating the phase
-- **Fix:** each symbol, measure how far the points have rotated and turn them back
-- Error-free symbols **8 → 45**; fails once the rotation per symbol exceeds **45°**
+- **Channel 2:** also flat; growing frequency offset → phase rotation
+- **Fix:** measure phase error, derotate
+- **Result:** first **45** symbols error-free, instead of the first **8**
 
-![h:245](img/base_2.png) ![h:245](img/base_3.png)
+![h:266](img/base_2.png) ![h:266](img/base_3.png)
 
 ---
+
+<!-- _class: small -->
 
 ## Why phase tracking fails on channel 2
 
-- **Tracked vs true phase:** follows **938°** of rotation, then slips onto a neighbouring QPSK point and, with no further reference symbol, never recovers
-- **Frequency offset:** rises to ~0.4 Hz, past the tracking limit Δf = 1/(8T) ≈ **0.33 Hz**
-- **Residual SINR:** drops even with ideal phase correction, as the offset is ~10 % of the 3.9 Hz spacing → **ICI**
+- **Phase:** tracking holds until symbol 46, then slips and never recovers
+- **Frequency offset:** grows to ~0.4 Hz, beyond the tracker's **0.33 Hz** limit
 
-![h:290](img/phase_track.png) ![h:290](img/phase_cfo.png) ![h:290](img/phase_sinr.png)
+![h:430](img/phase_track.png) ![h:430](img/phase_cfo.png)
 
 ---
 
-<!-- _class: compact -->
+<!-- _class: tight -->
 
 ## Emulated channels 2–5
 
-![h:310](img/chan_1.png) ![h:310](img/chan_2.png) ![h:310](img/chan_3.png)
+![h:375](img/chan_1.png) ![h:375](img/chan_2.png) ![h:375](img/chan_3.png)
 
-| Ch | Impairment | Effect on QPSK |
-|---|---|---|
-| 2 | Growing frequency offset (0.01 → 0.39 Hz) | Breaks tracking at symbol 46 |
-| 3 | Echoes at 6 / 12 ms, inside the CP | BER = 0 |
-| 4 | 40 dB notch over 48 % of subcarriers | BER = **24 %** floor |
-| 5 | Resonance + 9.5 dB gain bursts every 20 symbols | BER = 0 (phase only) |
+| Ch | Domain | Key impairment | QPSK impact |
+|---|---|---|---|
+| **2** *(orange)* | Phase *(Task 2)* | **CFO drift:** $0.01 \to 0.39$ Hz | Slips at **symbol 46** |
+| **3** *(yellow)* | Delay **(b)** | **Echoes:** 6, 12 ms (< 128 ms CP) | **BER = 0** *(no ISI)* |
+| **4** *(purple)* | Freq **(a)** | **40 dB notch** (48 % of tones) | **24 % BER** floor |
+| **5** *(green)* | Freq **(a)** + Time **(c)** | Resonance + **+9.5 dB bursts** | **BER = 0** *(phase only)* |
 
 ---
 
-<!-- _class: compact -->
+<!-- _class: se -->
 
 ## Spectral efficiency
 
+N<sub>d</sub> = 50 data · N = 512 subcarriers · QPSK (M<sub>b</sub> = 2) · B = 2 kHz · T<sub>p</sub> = 0.5 s · N<sub>t</sub> = 1 · N<sub>cp</sub> = 256 → T<sub>sym</sub> = 0.384 s
+
 $$
-\eta = \frac{M_b\,N\,N_d}{B\,[\,T_p + (N_t+N_d)\,T\,]} = \frac{2\cdot512\cdot50}{2000\,[\,0.5 + 51\cdot0.384\,]} \approx \mathbf{1.27\ bit/s/Hz}
+\eta = \frac{N_d N M_b}{B\,[\,T_p + (N_t+N_d)\,T_{\text{sym}}\,]} = \frac{50\cdot512\cdot2}{2000\,[\,0.5 + 51\cdot0.384\,]} \approx \mathbf{1.275\ bit/s/Hz}
 $$
 
-**2.55 kbit/s** over a 20.1 s frame. Three overheads keep η below M<sub>b</sub> = 2:
-CP **⅓** of each symbol · training **1/51** of the symbols · preamble **0.5 s** per frame (η = 1.31 without it)
+$$
+\eta = \frac{M_b}{\left(1+\frac{N_{\text{cp}}}{N}\right)\left(1+\frac{N_t}{N_d}\right)+\frac{B\,T_p}{N_d N}}
+$$
 
-| Change | Reduces / increases | Limitation |
+| Trade-off | Gain | Limitation |
 |---|---|---|
-| 16-QAM | M<sub>b</sub> = 4: η × 2 | needs higher SNR and gain tracking (ch 5) |
-| Shorter CP | CP overhead | must stay longer than the channel's echoes |
-| More subcarriers N | CP overhead | smaller Δf, more sensitive to frequency offset (ch 2) |
-| More data symbols N<sub>d</sub> | training + preamble share | the channel drifts over a longer frame |
-| Shorter preamble | T<sub>p</sub> | weaker frame synchronization |
+| **Higher modulation**<br>(M<sub>b</sub> > 2) | 16-QAM doubles η to **2.55** bit/s/Hz | higher SNR, tighter phase tracking, amplitude equalization (ch. 5) |
+| **Shorter CP**<br>(N<sub>cp</sub>/N) | smaller (1 + N<sub>cp</sub>/N) penalty, e.g. 128 → 32 ms | ISI once the CP is shorter than the room delay spread (~20 ms) |
+| **Less framing overhead**<br>(N<sub>d</sub>, N<sub>t</sub>, T<sub>p</sub>) | fixed overhead spread over more data | longer frames: channel aging, phase drift; shorter preamble: worse sync at low SNR |
 
 ---
 
@@ -204,15 +215,15 @@ Speaker → ~50 cm across a wooden desk → microphone · AGC and noise suppress
 
 ## Real acoustic channel
 
-- **50.3 dB** in-band SNR, ~50 cm
-- **51 200 bits, BER = 0** at the full 1.27 bit/s/Hz
-- 11.4 dB ripple over 7–9 kHz, notch near 7.5 kHz
-- Echoes die out within **21 ms** ≪ 128 ms CP
-- Static over 20 s: phase within 2.5°, gain 0.18 dB RMS
-- Tracking: worst phase error **41° → 19°**, SNR 18.3 → 20.4 dB
+- **50.3 dB** in-band SNR (~50 cm link)
+- **51,200 bits, BER = 0** (1.27 bit/s/Hz)
+- **11.4 dB** ripple (7–9 kHz), notch at 7.5 kHz
+- Echoes decay in **21 ms** (≪ 128 ms CP → no ISI)
+- Slow drift over 20 s: 2.5° phase, 0.18 dB gain RMS
+- Tracking: max phase error **41° → 19°**, SNR 18.3 → 20.4 dB
 
-![h:250](img/real_1.png) ![h:250](img/real_2.png)
-![h:270](img/real_3.png) ![h:270](img/real_4.png)
+![h:215](img/real_1.png) ![h:215](img/real_2.png)
+![h:300](img/real_3.png) ![h:300](img/real_4.png)
 
 ---
 
